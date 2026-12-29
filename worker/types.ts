@@ -1,0 +1,70 @@
+export type Role = "customer" | "staff" | "owner";
+
+export type UserRow = {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  password_salt: string;
+  role: Role;
+  can_edit: number;
+  created_at: string;
+};
+
+export type PublicUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  canEdit: boolean;
+};
+
+export type SitePhoto = {
+  src: string;
+  alt: string;
+};
+
+export type SiteServiceCopy = {
+  id: string;
+  name: string;
+  description: string;
+};
+
+export type ReviewFlag = {
+  hidden: boolean;
+  showOnHome: boolean;
+};
+
+export type SiteContent = {
+  businessName: string;
+  tagline: string;
+  description: string;
+  about: string;
+  addressLine: string;
+  cityLine: string;
+  phone: string;
+  email: string;
+  bookButton: string;
+  hoursHeading: string;
+  servicesHeading: string;
+  reviewsHeading: string;
+  contactHeading: string;
+  heroPhoto: SitePhoto;
+  gallery: SitePhoto[];
+  services: SiteServiceCopy[];
+  reviewFlags: Record<string, ReviewFlag>;
+};
+
+export type HoursRow = {
+  weekday: number;
+  closed: number;
+  open_time: string | null;
+  close_time: string | null;
+};
+
+export type SettingsMap = {
+  slotMinutes: number;
+  spotsPerSlot: number;
+  bookingHorizonDays: number;
+  timeZone: string;
+};

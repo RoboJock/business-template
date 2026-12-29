@@ -324,16 +324,172 @@ button, input, select, textarea { font: inherit; }
 .form input:focus::placeholder {
   color: transparent;
 }
-.slot-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.slot {
+.book-form { max-width: 460px; }
+.book-field { display: grid; gap: 6px; }
+.book-day-label { margin: 0; color: var(--muted); }
+.choice-field { position: relative; }
+.choice-field-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
   border: 1px solid var(--line);
+  border-radius: 4px;
   background: var(--bg-2);
   color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.choice-field-icon { color: var(--muted); }
+.choice-menu {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+}
+.choice-option {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
   padding: 8px 10px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
   cursor: pointer;
 }
-.slot.full { opacity: 0.5; cursor: not-allowed; }
-.slot.picked { border-color: var(--accent); }
+.choice-option:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.choice-option[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.day-calendar {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+}
+.day-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.day-calendar-nav {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.day-calendar-nav:disabled { opacity: 0.4; cursor: not-allowed; }
+.day-calendar-month { position: relative; flex: 1; }
+.day-calendar-month-button {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.day-calendar-month-menu {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+}
+.day-calendar-week,
+.day-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.day-calendar-week span {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.day-calendar-day {
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.day-calendar-day:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.day-calendar-day.today { border-color: var(--line); }
+.day-calendar-day.picked {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.day-calendar-day:disabled {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.slot {
+  width: 100%;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg-2));
+  color: var(--ink);
+  padding: 10px 8px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.slot:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 38%, var(--bg-2));
+}
+.slot.full {
+  border-color: var(--line);
+  background: var(--bg-2);
+  color: var(--muted);
+  font-weight: 500;
+  cursor: not-allowed;
+}
+.slot.picked {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
 .notice { padding: 10px 12px; border: 1px solid var(--line); background: var(--bg-2); }
 .error { color: var(--accent); }
 .editor-bar {
@@ -571,4 +727,5 @@ button, input, select, textarea { font: inherit; }
   .photo-slideshow img { height: 280px; }
   .owner-page { gap: 20px; }
   .owner-row { gap: 20px; }
+  .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -89,7 +89,7 @@ export default function App() {
       ) : null}
       <Routes>
         <Route path="/" element={<Home site={site} content={content} editing={editing} onChange={saveDraft} />} />
-        <Route path="/book" element={<BookPage user={user} content={content} />} />
+        <Route path="/book" element={<BookPage user={user} content={content} site={site} />} />
         <Route path="/reviews" element={<ReviewsPage user={user} editing={editing} />} />
         <Route path="/account" element={<AccountPage user={user} onAuth={async () => { await load(editing); }} />} />
         <Route path="/owner" element={user?.role === "owner" ? <OwnerPage /> : <Navigate to="/account" />} />
@@ -196,7 +196,7 @@ function Home({
         </div>
       </section>
       <section className="section wrap">
-        <Slideshow count={content.gallery.length} label="Studio photos" className="photo-slideshow">
+        <Slideshow count={content.gallery.length} label="Studio photos" className="photo-slideshow" paused={editing}>
           {(index) => {
             const photo = content.gallery[index];
             return (
@@ -257,7 +257,7 @@ function Home({
         </div>
         <div className="home-reviews">
           <Editable as="h2" editing={editing} value={content.reviewsHeading} onChange={(reviewsHeading) => onChange({ ...content, reviewsHeading })} />
-          <Slideshow count={homeReviews.length} pageSize={reviewPageSize} label="Reviews" className="review-slideshow">
+          <Slideshow count={homeReviews.length} pageSize={reviewPageSize} label="Reviews" className="review-slideshow" paused={editing}>
             {(index) => {
               const review = homeReviews[index];
               return (
@@ -338,7 +338,10 @@ function PhotoPicker({
         />
       </div>
       {uploadError ? <p className="photo-upload-error">{uploadError}</p> : null}
-      <input value={photo.alt} onChange={(event) => onChange({ ...photo, alt: event.target.value })} placeholder="Photo description" />
+      <label>
+        Photo description
+        <input value={photo.alt} onChange={(event) => onChange({ ...photo, alt: event.target.value })} placeholder="What this photo shows" />
+      </label>
     </div>
   );
 }
@@ -385,18 +388,267 @@ function MailIcon() {
   );
 }
 
-function BookPage({ user, content }: { user: User | null; content: SiteContent }) {
+function dateKeyInZone(timeZone: string, date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function addDateKey(dateKey: string, days: number) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
+function weekdayFromDateKey(dateKey: string) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+function firstOpenDay(today: string, lastDay: string, closedWeekdays: Set<number>) {
+  let cursor = today;
+  while (cursor <= lastDay) {
+    if (!closedWeekdays.has(weekdayFromDateKey(cursor))) return cursor;
+    cursor = addDateKey(cursor, 1);
+  }
+  return today;
+}
+
+function formatDayLabel(dateKey: string) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function ServiceSelect({
+  value,
+  options,
+  onChange,
+  labelledBy,
+}: {
+  value: string;
+  options: Array<{ id: string; name: string }>;
+  onChange: (id: string) => void;
+  labelledBy: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const selected = options.find((option) => option.id === value);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="choice-field" ref={rootRef}>
+      <button
+        className="choice-field-button"
+        type="button"
+        aria-labelledby={labelledBy}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span>{selected?.name ?? "Choose a service"}</span>
+        <span className="choice-field-icon" aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div className="choice-menu" role="listbox" aria-labelledby={labelledBy}>
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="option"
+              aria-selected={option.id === value}
+              className="choice-option"
+              onClick={() => {
+                onChange(option.id);
+                setOpen(false);
+              }}
+            >
+              {option.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DayCalendar({
+  value,
+  today,
+  lastDay,
+  closedWeekdays,
+  onChange,
+}: {
+  value: string;
+  today: string;
+  lastDay: string;
+  closedWeekdays: Set<number>;
+  onChange: (date: string) => void;
+}) {
+  const [viewYear, setViewYear] = useState(() => Number(value.slice(0, 4)));
+  const [viewMonth, setViewMonth] = useState(() => Number(value.slice(5, 7)) - 1);
+  const [monthOpen, setMonthOpen] = useState(false);
+  const monthRef = useRef<HTMLDivElement>(null);
+  const firstWeekday = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+  const viewMonthKey = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}`;
+  const canPrev = viewMonthKey > today.slice(0, 7);
+  const canNext = viewMonthKey < lastDay.slice(0, 7);
+  const monthChoices = useMemo(() => {
+    const choices: Array<{ key: string; year: number; month: number; label: string }> = [];
+    let year = Number(today.slice(0, 4));
+    let month = Number(today.slice(5, 7)) - 1;
+    const lastYear = Number(lastDay.slice(0, 4));
+    const lastMonth = Number(lastDay.slice(5, 7)) - 1;
+    while (year < lastYear || (year === lastYear && month <= lastMonth)) {
+      choices.push({
+        key: `${year}-${String(month + 1).padStart(2, "0")}`,
+        year,
+        month,
+        label: new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month, 1))),
+      });
+      month += 1;
+      if (month > 11) {
+        month = 0;
+        year += 1;
+      }
+    }
+    return choices;
+  }, [today, lastDay]);
+
+  useEffect(() => {
+    if (!monthOpen) return;
+    function onPointer(event: MouseEvent) {
+      if (!monthRef.current?.contains(event.target as Node)) setMonthOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMonthOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [monthOpen]);
+
+  function shiftMonth(delta: number) {
+    const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
+    setViewYear(next.getUTCFullYear());
+    setViewMonth(next.getUTCMonth());
+    setMonthOpen(false);
+  }
+
+  function chooseMonth(year: number, month: number) {
+    setViewYear(year);
+    setViewMonth(month);
+    setMonthOpen(false);
+  }
+
+  return (
+    <div className="day-calendar">
+      <div className="day-calendar-head">
+        <button className="day-calendar-nav" type="button" disabled={!canPrev} onClick={() => shiftMonth(-1)} aria-label="Previous month">
+          ‹
+        </button>
+        <div className="day-calendar-month" ref={monthRef}>
+          <button
+            className="day-calendar-month-button"
+            type="button"
+            aria-expanded={monthOpen}
+            aria-haspopup="listbox"
+            onClick={() => setMonthOpen((open) => !open)}
+          >
+            {new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(viewYear, viewMonth, 1)))}
+          </button>
+          {monthOpen ? (
+            <div className="day-calendar-month-menu" role="listbox" aria-label="Choose a month">
+              {monthChoices.map((choice) => (
+                <button
+                  key={choice.key}
+                  type="button"
+                  role="option"
+                  aria-selected={choice.key === viewMonthKey}
+                  className="choice-option"
+                  onClick={() => chooseMonth(choice.year, choice.month)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <button className="day-calendar-nav" type="button" disabled={!canNext} onClick={() => shiftMonth(1)} aria-label="Next month">
+          ›
+        </button>
+      </div>
+      <div className="day-calendar-week">
+        {DAYS.map((day) => <span key={day}>{day.slice(0, 2)}</span>)}
+      </div>
+      <div className="day-calendar-grid">
+        {Array.from({ length: firstWeekday }, (_, index) => <span key={`empty-${index}`} />)}
+        {Array.from({ length: daysInMonth }, (_, index) => {
+          const day = index + 1;
+          const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          const closed = closedWeekdays.has(weekdayFromDateKey(dateKey));
+          const outside = dateKey < today || dateKey > lastDay;
+          const disabled = closed || outside;
+          return (
+            <button
+              key={dateKey}
+              type="button"
+              className={`day-calendar-day${dateKey === value ? " picked" : ""}${dateKey === today ? " today" : ""}${closed ? " closed" : ""}`}
+              disabled={disabled}
+              onClick={() => onChange(dateKey)}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function BookPage({ user, content, site }: { user: User | null; content: SiteContent; site: SitePayload }) {
   const navigate = useNavigate();
-  const [date, setDate] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  });
+  const today = dateKeyInZone(site.settings.timeZone);
+  const lastDay = addDateKey(today, site.settings.bookingHorizonDays);
+  const closedWeekdays = useMemo(
+    () => new Set(site.hours.filter((row) => truthy(row.closed)).map((row) => row.weekday)),
+    [site.hours],
+  );
+  const [date, setDate] = useState(() => firstOpenDay(today, lastDay, closedWeekdays));
   const [serviceId, setServiceId] = useState(content.services[0]?.id ?? "");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotId, setSlotId] = useState("");
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    setSlotId("");
     api<{ slots: Slot[]; reason?: string }>(`/api/slots?date=${date}`)
       .then((data) => {
         setSlots(data.slots);
@@ -425,17 +677,27 @@ function BookPage({ user, content }: { user: User | null; content: SiteContent }
     <section className="section wrap">
       <h1>Book a visit</h1>
       {!user ? <p>Sign in or make an account before booking.</p> : null}
-      <form className="form" onSubmit={submit}>
-        <label>
-          Service
-          <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
-            {content.services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
-          </select>
-        </label>
-        <label>
-          Day
-          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-        </label>
+      <form className="form book-form" onSubmit={submit}>
+        <div className="book-field">
+          <div id="book-service-label">Service</div>
+          <ServiceSelect
+            labelledBy="book-service-label"
+            value={serviceId}
+            options={content.services}
+            onChange={setServiceId}
+          />
+        </div>
+        <div className="book-field">
+          <div id="book-day-label">Day</div>
+          <p className="book-day-label">{formatDayLabel(date)}</p>
+          <DayCalendar
+            value={date}
+            today={today}
+            lastDay={lastDay}
+            closedWeekdays={closedWeekdays}
+            onChange={setDate}
+          />
+        </div>
         <div className="slot-grid">
           {slots.map((slot) => (
             <button

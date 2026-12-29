@@ -8,12 +8,14 @@ export function Slideshow({
   children,
   className = "",
   pageSize = 1,
+  paused = false,
 }: {
   count: number;
   label: string;
   children: (index: number) => ReactNode;
   className?: string;
   pageSize?: number;
+  paused?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   const size = Math.max(1, Math.min(pageSize, Math.max(count, 1)));
@@ -27,12 +29,12 @@ export function Slideshow({
   }, [count, size]);
 
   useEffect(() => {
-    if (count <= size) return;
+    if (paused || count <= size) return;
     const timer = window.setInterval(() => {
       setIndex((value) => (value + size) % count);
     }, AUTO_MS);
     return () => window.clearInterval(timer);
-  }, [count, size]);
+  }, [count, size, paused]);
 
   if (count < 1) return null;
 

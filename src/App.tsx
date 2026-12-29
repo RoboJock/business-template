@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { api } from "./api";
-import { Slideshow, Stars } from "./Slideshow";
+import { Slideshow, StarPicker, Stars } from "./Slideshow";
 import { ThemeToggle } from "./ThemeToggle";
 import type { HoursRow, Review, SiteContent, SitePayload, SitePhoto, Slot, User } from "./types";
 
@@ -60,7 +60,7 @@ export default function App() {
           <NavLink to="/" end>Home</NavLink>
           <NavLink to="/book">Book</NavLink>
           <NavLink to="/reviews">Reviews</NavLink>
-          <NavLink to="/account">{user ? user.name : "Account"}</NavLink>
+          <NavLink className={user ? "nav-user" : undefined} to="/account">{user ? user.name : "Account"}</NavLink>
           {user?.role === "owner" ? <NavLink to="/owner">Owner</NavLink> : null}
           {user?.role === "staff" || user?.role === "owner" ? <NavLink to="/staff">Staff</NavLink> : null}
           {user?.canEdit ? (
@@ -721,9 +721,22 @@ function BookPage({ user, content, site }: { user: User | null; content: SiteCon
 function ReviewsPage({ user, editing }: { user: User | null; editing: boolean }) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [mine, setMine] = useState<{ rating: number; body: string } | null>(null);
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
   const [body, setBody] = useState("");
   const [message, setMessage] = useState("");
+  const [filter, setFilter] = useState<number | null>(null);
+  const ratingCounts = useMemo(() => {
+    const counts = [5, 4, 3, 2, 1].map((value) => ({
+      rating: value,
+      count: reviews.filter((review) => review.rating === value).length,
+    }));
+    const max = Math.max(1, ...counts.map((item) => item.count));
+    return { counts, max };
+  }, [reviews]);
+  const visibleReviews = useMemo(
+    () => (filter ? reviews.filter((review) => review.rating === filter) : reviews),
+    [reviews, filter],
+  );
 
   async function load() {
     const data = await api<{ reviews: Review[]; mine: { rating: number; body: string } | null }>(`/api/reviews${editing ? "?draft=1" : ""}`);
@@ -740,31 +753,56 @@ function ReviewsPage({ user, editing }: { user: User | null; editing: boolean })
   return (
     <section className="section wrap">
       <h1>Reviews</h1>
-      {user ? (
-        <form className="form" onSubmit={async (event) => {
-          event.preventDefault();
-          try {
-            await api("/api/reviews", { method: "POST", body: JSON.stringify({ rating, body }) });
-            setMessage(mine ? "Your review was updated." : "Thanks for the review.");
-            await load();
-          } catch (caught) {
-            setMessage(caught instanceof Error ? caught.message : "Could not save.");
-          }
-        }}>
-          <label>Rating
-            <select value={rating} onChange={(event) => setRating(Number(event.target.value))}>
-              {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </label>
-          <label>Your review
-            <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} />
-          </label>
-          <button className="btn">{mine ? "Update review" : "Post review"}</button>
-        </form>
-      ) : <p>Make an account to leave a review. You can keep one review and edit it later.</p>}
-      {message ? <p className="notice">{message}</p> : null}
-      <div className="review-list" style={{ marginTop: 24 }}>
-        {reviews.map((review) => (
+      <div className="review-compose">
+        <div className="review-compose-main">
+          {user ? (
+            <form className="form" onSubmit={async (event) => {
+              event.preventDefault();
+              if (rating < 1) {
+                setMessage("Pick a star rating.");
+                return;
+              }
+              try {
+                await api("/api/reviews", { method: "POST", body: JSON.stringify({ rating, body }) });
+                setMessage(mine ? "Your review was updated." : "Thanks for the review.");
+                await load();
+              } catch (caught) {
+                setMessage(caught instanceof Error ? caught.message : "Could not save.");
+              }
+            }}>
+              <div className="rating-field">
+                <div id="review-rating-label">Rating</div>
+                <StarPicker value={rating} onChange={setRating} />
+              </div>
+              <label>Your review
+                <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} />
+              </label>
+              <button className="btn">{mine ? "Update review" : "Post review"}</button>
+            </form>
+          ) : <p>Make an account to leave a review. You can keep one review and edit it later.</p>}
+          {message ? <p className="notice">{message}</p> : null}
+        </div>
+        <div className="rating-graph" aria-label="Filter reviews by rating">
+          {ratingCounts.counts.map((item) => (
+            <button
+              key={item.rating}
+              type="button"
+              className={`rating-graph-row${filter === item.rating ? " picked" : ""}`}
+              aria-pressed={filter === item.rating}
+              onClick={() => setFilter((current) => (current === item.rating ? null : item.rating))}
+            >
+              <span>{item.rating} star{item.rating === 1 ? "" : "s"}</span>
+              <span className="rating-graph-track">
+                <span className="rating-graph-bar" style={{ width: `${(item.count / ratingCounts.max) * 100}%` }} />
+              </span>
+              <span>{item.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {filter && visibleReviews.length === 0 ? <p className="notice">No reviews with that rating.</p> : null}
+      <div className="review-list">
+        {visibleReviews.map((review) => (
           <article className="review" key={review.id}>
                 <strong>{review.name}</strong>
                 <Stars rating={review.rating} />
@@ -1204,25 +1242,6 @@ function OwnerPage() {
   return (
     <section className="section wrap stack owner-page">
       <h1>Owner</h1>
-      <nav className="owner-jump" aria-label="Owner sections">
-        {[
-          ["owner-notices", "Notices"],
-          ["owner-settings", "Hours and booking"],
-          ["owner-people", "People"],
-          ["owner-bookings", "Bookings"],
-        ].map(([id, label]) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            onClick={() => {
-              const section = document.getElementById(id);
-              if (section instanceof HTMLDetailsElement) section.open = true;
-            }}
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
       <div className="owner-row">
       <OwnerSection id="owner-notices" title="Notices">
         {newSinceView === null ? <p className="muted">Checking for new bookings…</p> : newSinceView ? (

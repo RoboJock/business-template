@@ -35,21 +35,25 @@ export const DEFAULT_CONTENT: SiteContent = {
       id: "wheel-class",
       name: "Wheel throwing class",
       description: "Two hours at the wheel with clay, tools, and firing included.",
+      photo: { src: "/photos/hero-wheel.jpg", alt: "Hands shaping clay on a pottery wheel" },
     },
     {
       id: "open-studio",
       name: "Open studio visit",
       description: "Come in, see the shop, and try a short hand-building session.",
+      photo: { src: "/photos/studio-kiln.jpg", alt: "Studio interior with clay walls and work tables" },
     },
     {
       id: "private-lesson",
       name: "Private lesson",
       description: "One-on-one time for beginners or returning students.",
+      photo: { src: "/photos/clay-bowl.jpg", alt: "Hands shaping a small clay bowl" },
     },
     {
       id: "glaze-workshop",
       name: "Glaze workshop",
       description: "Glaze bisque pieces and learn how the kiln firing works.",
+      photo: { src: "/photos/kiln-work.jpg", alt: "Loading finished work into the kiln" },
     },
   ],
 };

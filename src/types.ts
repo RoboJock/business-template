@@ -10,7 +10,7 @@ export type User = {
 
 export type SitePhoto = { src: string; alt: string };
 
-export type SiteServiceCopy = { id: string; name: string; description: string };
+export type SiteServiceCopy = { id: string; name: string; description: string; photo?: SitePhoto };
 
 export type ReviewFlag = { hidden: boolean; showOnHome: boolean };
 

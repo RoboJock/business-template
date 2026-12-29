@@ -28,6 +28,7 @@ export type SiteServiceCopy = {
   id: string;
   name: string;
   description: string;
+  photo?: SitePhoto;
 };
 
 export type ReviewFlag = {

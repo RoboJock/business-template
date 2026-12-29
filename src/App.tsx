@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { api } from "./api";
+import { Slideshow, Stars } from "./Slideshow";
 import { ThemeToggle } from "./ThemeToggle";
-import type { HoursRow, Review, SiteContent, SitePayload, Slot, User } from "./types";
+import type { HoursRow, Review, SiteContent, SitePayload, SitePhoto, Slot, User } from "./types";
+
+const SERVICE_PHOTOS: Record<string, SitePhoto> = {
+  "wheel-class": { src: "/photos/hero-wheel.jpg", alt: "Hands shaping clay on a pottery wheel" },
+  "open-studio": { src: "/photos/studio-kiln.jpg", alt: "Studio interior with clay walls and work tables" },
+  "private-lesson": { src: "/photos/clay-bowl.jpg", alt: "Hands shaping a small clay bowl" },
+  "glaze-workshop": { src: "/photos/kiln-work.jpg", alt: "Loading finished work into the kiln" },
+};
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const PHOTO_CHOICES = [
-  "/photos/hero-wheel.jpg",
-  "/photos/workshop.jpg",
-  "/photos/shelves.jpg",
-  "/photos/wheel-shelf.jpg",
-  "/photos/clay-bowl.jpg",
-  "/photos/kiln-work.jpg",
-  "/photos/studio-kiln.jpg",
-];
+const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif";
 
 function truthy(value: boolean | number) {
   return value === true || value === 1;
@@ -66,7 +66,7 @@ export default function App() {
           {user?.canEdit ? (
             <button
               type="button"
-              className="btn-secondary"
+              className="editor-toggle"
               onClick={async () => {
                 const next = !editing;
                 setEditing(next);
@@ -95,8 +95,23 @@ export default function App() {
         <Route path="/owner" element={user?.role === "owner" ? <OwnerPage /> : <Navigate to="/account" />} />
         <Route path="/staff" element={user?.role === "staff" || user?.role === "owner" ? <StaffPage /> : <Navigate to="/account" />} />
       </Routes>
-      <footer className="footer wrap">
-        {content.businessName} · {content.addressLine}, {content.cityLine}
+      <footer className="footer">
+        <div className="wrap footer-inner">
+          <div>{content.businessName} · {content.addressLine}, {content.cityLine}</div>
+          <div className="footer-contact">
+            {editing ? (
+              <>
+                <div className="footer-item"><PhoneIcon /><Editable editing value={content.phone} onChange={(phone) => saveDraft({ ...content, phone })} /></div>
+                <div className="footer-item"><MailIcon /><Editable editing value={content.email} onChange={(email) => saveDraft({ ...content, email })} /></div>
+              </>
+            ) : (
+              <>
+                <a className="footer-item" href={`tel:${content.phone.replace(/[^\d+]/g, "")}`}><PhoneIcon /><span>{content.phone}</span></a>
+                <a className="footer-item" href={`mailto:${content.email}`}><MailIcon /><span>{content.email}</span></a>
+              </>
+            )}
+          </div>
+        </div>
       </footer>
     </>
   );
@@ -139,6 +154,18 @@ function Home({
   onChange: (content: SiteContent) => Promise<void>;
 }) {
   const homeReviews = site.reviews.filter((review) => truthy(review.show_on_home) && review.rating >= 4);
+  const [reviewPageSize, setReviewPageSize] = useState(2);
+
+  useEffect(() => {
+    function update() {
+      const width = window.innerWidth;
+      setReviewPageSize(width >= 1280 ? 3 : width >= 760 ? 2 : 1);
+    }
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
   return (
     <>
       <section className="hero" style={{ backgroundImage: `url(${content.heroPhoto.src})` }}>
@@ -147,8 +174,8 @@ function Home({
           <Editable as="p" editing={editing} value={content.tagline} onChange={(tagline) => onChange({ ...content, tagline })} />
           <Editable as="p" editing={editing} value={content.description} onChange={(description) => onChange({ ...content, description })} />
           <div className="hero-meta">
-            <div>
-              <strong>{content.hoursHeading}</strong>
+            <div className="hero-hours">
+              <strong className="hours-heading">{content.hoursHeading}</strong>
               <HoursList hours={site.hours} />
             </div>
             <div>
@@ -169,63 +196,84 @@ function Home({
         </div>
       </section>
       <section className="section wrap">
-        <div className="gallery">
-          {content.gallery.map((photo, index) => (
-            <div key={`${photo.src}-${index}`} className="photo-edit">
-              <img src={photo.src} alt={photo.alt} />
-              {editing ? (
-                <PhotoPicker
-                  label={`Gallery photo ${index + 1}`}
-                  photo={photo}
-                  onChange={(next) => {
-                    const gallery = content.gallery.slice();
-                    gallery[index] = next;
-                    void onChange({ ...content, gallery });
-                  }}
-                />
-              ) : null}
-            </div>
-          ))}
-        </div>
+        <Slideshow count={content.gallery.length} label="Studio photos" className="photo-slideshow">
+          {(index) => {
+            const photo = content.gallery[index];
+            return (
+              <div className="photo-edit">
+                <img src={photo.src} alt={photo.alt} />
+                {editing ? (
+                  <PhotoPicker
+                    label={`Gallery photo ${index + 1}`}
+                    photo={photo}
+                    onChange={(next) => {
+                      const gallery = content.gallery.slice();
+                      gallery[index] = next;
+                      void onChange({ ...content, gallery });
+                    }}
+                  />
+                ) : null}
+              </div>
+            );
+          }}
+        </Slideshow>
       </section>
-      <section className="section wrap two-col">
-        <div>
+      <section className="section wrap offer-block">
+        <div className="offer-heading">
           <Editable as="h2" editing={editing} value={content.servicesHeading} onChange={(servicesHeading) => onChange({ ...content, servicesHeading })} />
-          <div className="service-list">
-            {content.services.map((service, index) => (
-              <article key={service.id}>
-                <Editable as="h2" editing={editing} value={service.name} onChange={(name) => {
-                  const services = content.services.slice();
-                  services[index] = { ...service, name };
-                  void onChange({ ...content, services });
-                }} />
-                <Editable as="p" editing={editing} value={service.description} onChange={(description) => {
-                  const services = content.services.slice();
-                  services[index] = { ...service, description };
-                  void onChange({ ...content, services });
-                }} />
-              </article>
-            ))}
-          </div>
         </div>
-        <div>
-          <Editable as="h2" editing={editing} value={content.reviewsHeading} onChange={(reviewsHeading) => onChange({ ...content, reviewsHeading })} />
-          <div className="review-list">
-            {homeReviews.map((review) => (
-              <article className="review" key={review.id}>
-                <strong>{review.name}</strong>
-                <div className="muted">{review.rating} / 5</div>
-                <p>{review.body}</p>
+        <div className="offer-list">
+          {content.services.map((service, index) => {
+            const photo = service.photo ?? SERVICE_PHOTOS[service.id] ?? content.gallery[index % content.gallery.length];
+            return (
+              <article key={service.id} className={`offer-row${index % 2 === 1 ? " offer-right" : " offer-left"}`}>
+                <img src={photo.src} alt={photo.alt} />
+                <div>
+                  <Editable as="h2" editing={editing} value={service.name} onChange={(name) => {
+                    const services = content.services.slice();
+                    services[index] = { ...service, name };
+                    void onChange({ ...content, services });
+                  }} />
+                  <Editable as="p" editing={editing} value={service.description} onChange={(description) => {
+                    const services = content.services.slice();
+                    services[index] = { ...service, description };
+                    void onChange({ ...content, services });
+                  }} />
+                  {editing ? (
+                    <PhotoPicker
+                      label={`${service.name} photo`}
+                      photo={photo}
+                      onChange={(next) => {
+                        const services = content.services.slice();
+                        services[index] = { ...service, photo: next };
+                        void onChange({ ...content, services });
+                      }}
+                    />
+                  ) : null}
+                </div>
               </article>
-            ))}
-          </div>
+            );
+          })}
+        </div>
+        <div className="home-reviews">
+          <Editable as="h2" editing={editing} value={content.reviewsHeading} onChange={(reviewsHeading) => onChange({ ...content, reviewsHeading })} />
+          <Slideshow count={homeReviews.length} pageSize={reviewPageSize} label="Reviews" className="review-slideshow">
+            {(index) => {
+              const review = homeReviews[index];
+              return (
+                <article className="review">
+                  <strong>{review.name}</strong>
+                  <Stars rating={review.rating} />
+                  <p>{review.body}</p>
+                </article>
+              );
+            }}
+          </Slideshow>
         </div>
       </section>
       <section className="section wrap">
         <Editable as="h2" editing={editing} value={content.contactHeading} onChange={(contactHeading) => onChange({ ...content, contactHeading })} />
         <Editable as="p" editing={editing} value={content.about} onChange={(about) => onChange({ ...content, about })} />
-        <p><Editable editing={editing} value={content.phone} onChange={(phone) => onChange({ ...content, phone })} /></p>
-        <p><Editable editing={editing} value={content.email} onChange={(email) => onChange({ ...content, email })} /></p>
       </section>
     </>
   );
@@ -240,19 +288,70 @@ function PhotoPicker({
   photo: { src: string; alt: string };
   onChange: (photo: { src: string; alt: string }) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+
+  async function uploadFile(file: File | undefined) {
+    if (!file) return;
+    const looksLikeImage = file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif)$/i.test(file.name);
+    if (!looksLikeImage || file.type === "image/svg+xml") {
+      setUploadError("Choose an image file.");
+      return;
+    }
+    setBusy(true);
+    setUploadError("");
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const response = await fetch("/api/editor/photos", {
+        method: "POST",
+        credentials: "include",
+        body,
+      });
+      const data = (await response.json().catch(() => ({}))) as { src?: string; error?: string };
+      if (!response.ok || !data.src) throw new Error(data.error || "Upload failed.");
+      onChange({ ...photo, src: data.src });
+    } catch (caught) {
+      setUploadError(caught instanceof Error ? caught.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="stack">
-      <label>
-        {label}
-        <select value={PHOTO_CHOICES.includes(photo.src) ? photo.src : ""} onChange={(event) => onChange({ ...photo, src: event.target.value })}>
-          <option value="">Keep current or paste a link</option>
-          {PHOTO_CHOICES.map((src) => <option key={src} value={src}>{src}</option>)}
-        </select>
-      </label>
-      <input value={photo.src} onChange={(event) => onChange({ ...photo, src: event.target.value })} placeholder="Image link" />
+      <div className="photo-upload">
+        <span>{label}</span>
+        <button className="btn-secondary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>
+          {busy ? "Uploading…" : "Upload photo"}
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={PHOTO_ACCEPT}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            void uploadFile(file);
+          }}
+        />
+      </div>
+      {uploadError ? <p className="photo-upload-error">{uploadError}</p> : null}
       <input value={photo.alt} onChange={(event) => onChange({ ...photo, alt: event.target.value })} placeholder="Photo description" />
     </div>
   );
+}
+
+function formatClock(value: string | null) {
+  if (!value) return "";
+  const [hourText, minuteText] = value.split(":");
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return value;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${String(minute).padStart(2, "0")} ${suffix}`;
 }
 
 function HoursList({ hours }: { hours: HoursRow[] }) {
@@ -262,11 +361,27 @@ function HoursList({ hours }: { hours: HoursRow[] }) {
         {hours.map((row) => (
           <tr key={row.weekday}>
             <td>{DAYS[row.weekday]}</td>
-            <td>{row.closed ? "Closed" : `${row.open_time} – ${row.close_time}`}</td>
+            <td>{row.closed ? "Closed" : `${formatClock(row.open_time)} – ${formatClock(row.close_time)}`}</td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+function PhoneIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M7.2 3.5c.4-.4 1-.5 1.5-.3l2.2 1c.6.3.9.9.8 1.5l-.5 2.3c-.1.5-.4.9-.9 1.1l-1.2.5a12.4 12.4 0 0 0 5.3 5.3l.5-1.2c.2-.5.6-.8 1.1-.9l2.3-.5c.6-.1 1.2.2 1.5.8l1 2.2c.2.5.1 1.1-.3 1.5l-1.5 1.5c-.4.4-1 .6-1.6.5C10.8 18.4 5.6 13.2 4.2 6.6c-.1-.6.1-1.2.5-1.6z" />
+    </svg>
+  );
+}
+
+function MailIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M3.5 6.5A1.5 1.5 0 0 1 5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zm1.7.7 6.8 4.6 6.8-4.6H5.2zm13.3 1.8-6.1 4.1a1 1 0 0 1-1.1 0L5.2 9v8.5h13.3z" />
+    </svg>
   );
 }
 
@@ -389,10 +504,10 @@ function ReviewsPage({ user, editing }: { user: User | null; editing: boolean })
       <div className="review-list" style={{ marginTop: 24 }}>
         {reviews.map((review) => (
           <article className="review" key={review.id}>
-            <strong>{review.name}</strong>
-            <div className="muted">{review.rating} / 5</div>
-            <p>{review.body}</p>
-            {editing ? (
+                <strong>{review.name}</strong>
+                <Stars rating={review.rating} />
+                <p>{review.body}</p>
+                {editing ? (
               <div className="stack">
                 <label><input type="checkbox" checked={!truthy(review.hidden)} onChange={async (event) => {
                   const next = reviews.map((item) => item.id === review.id ? { ...item, hidden: !event.target.checked } : item);
@@ -414,7 +529,6 @@ function ReviewsPage({ user, editing }: { user: User | null; editing: boolean })
 }
 
 function AccountPage({ user, onAuth }: { user: User | null; onAuth: () => Promise<void> }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -422,32 +536,44 @@ function AccountPage({ user, onAuth }: { user: User | null; onAuth: () => Promis
   const [bookings, setBookings] = useState<Array<{ id: string; status: string; starts_at: string; service_id: string }>>([]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setName("");
+      setEmail("");
+      setPassword("");
+      return;
+    }
     api<{ bookings: typeof bookings }>("/api/bookings/mine").then((data) => setBookings(data.bookings)).catch(() => undefined);
   }, [user]);
+
+  async function submitAuth(kind: "signin" | "signup") {
+    try {
+      await api(kind === "signin" ? "/api/auth/signin" : "/api/auth/signup", {
+        method: "POST",
+        body: JSON.stringify({ name, email, password }),
+      });
+      setName("");
+      setEmail("");
+      setPassword("");
+      await onAuth();
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Could not continue.");
+    }
+  }
 
   if (!user) {
     return (
       <section className="section wrap">
-        <h1>{mode === "signin" ? "Sign in" : "Make an account"}</h1>
+        <h1>Account</h1>
         <form className="form" onSubmit={async (event) => {
           event.preventDefault();
-          try {
-            await api(mode === "signin" ? "/api/auth/signin" : "/api/auth/signup", {
-              method: "POST",
-              body: JSON.stringify({ name, email, password }),
-            });
-            await onAuth();
-          } catch (caught) {
-            setMessage(caught instanceof Error ? caught.message : "Could not continue.");
-          }
+          await submitAuth("signin");
         }}>
-          {mode === "signup" ? <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
-          <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          <button className="btn">{mode === "signin" ? "Sign in" : "Create account"}</button>
+          <label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Jane Doe" autoComplete="name" /></label>
+          <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
+          <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" autoComplete="current-password" /></label>
+          <button className="btn">Sign in</button>
         </form>
-        <p><button className="btn-secondary" type="button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>{mode === "signin" ? "Need an account?" : "Have an account?"}</button></p>
+        <p className="auth-switch"><button className="btn-secondary" type="button" onClick={() => submitAuth("signup")}>Create account</button></p>
         {message ? <p className="error">{message}</p> : null}
         <p className="muted">Sample owner: owner@northline.example / owner-demo<br />Sample staff: staff@northline.example / staff-demo</p>
       </section>
@@ -458,7 +584,13 @@ function AccountPage({ user, onAuth }: { user: User | null; onAuth: () => Promis
     <section className="section wrap">
       <h1>Hello, {user.name}</h1>
       <p className="muted">{user.email}</p>
-      <button className="btn-secondary" type="button" onClick={async () => { await api("/api/auth/signout", { method: "POST" }); await onAuth(); }}>Sign out</button>
+      <button className="btn-secondary" type="button" onClick={async () => {
+        await api("/api/auth/signout", { method: "POST" });
+        setName("");
+        setEmail("");
+        setPassword("");
+        await onAuth();
+      }}>Sign out</button>
       <h2>Your bookings</h2>
       <div className="stack">
         {bookings.map((booking) => (
@@ -479,20 +611,365 @@ function AccountPage({ user, onAuth }: { user: User | null; onAuth: () => Promis
   );
 }
 
+function clampHorizon(value: number) {
+  return Math.min(365, Math.max(1, Math.round(value)));
+}
+
+function HorizonField({ value }: { value: number }) {
+  const [days, setDays] = useState(value);
+  const [text, setText] = useState(String(value));
+  useEffect(() => {
+    setDays(value);
+    setText(String(value));
+  }, [value]);
+  function apply(next: number) {
+    const clamped = clampHorizon(next);
+    setDays(clamped);
+    setText(String(clamped));
+  }
+  return (
+    <label className="horizon-field">
+      Days ahead people can book
+      <div className="horizon-controls">
+        <input
+          type="range"
+          min={1}
+          max={365}
+          value={days}
+          aria-label="Days ahead slider"
+          onChange={(event) => apply(Number(event.target.value))}
+        />
+        <input
+          name="bookingHorizonDays"
+          type="number"
+          min={1}
+          max={365}
+          value={text}
+          aria-label="Days ahead people can book"
+          onChange={(event) => {
+            const raw = event.target.value;
+            setText(raw);
+            const parsed = Number(raw);
+            if (raw !== "" && Number.isFinite(parsed)) setDays(clampHorizon(parsed));
+          }}
+          onBlur={() => {
+            const parsed = Number(text);
+            apply(Number.isFinite(parsed) ? parsed : days);
+          }}
+        />
+      </div>
+    </label>
+  );
+}
+
+function splitTime(value: string) {
+  const [hourText, minuteText] = value.split(":");
+  const hour24 = Number(hourText);
+  const minute = Number(minuteText);
+  const safeHour = Number.isFinite(hour24) ? hour24 : 10;
+  const safeMinute = Number.isFinite(minute) ? minute : 0;
+  return {
+    hour12: safeHour % 12 || 12,
+    minute: safeMinute,
+    period: safeHour >= 12 ? "PM" as const : "AM" as const,
+  };
+}
+
+function joinTime(hour12: number, minute: number, period: "AM" | "PM") {
+  let hour24 = hour12 % 12;
+  if (period === "PM") hour24 += 12;
+  return `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function formatTime(value: string) {
+  const { hour12, minute, period } = splitTime(value);
+  return `${String(hour12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+function scrollChoiceIntoView(column: HTMLDivElement | null) {
+  const selected = column?.querySelector<HTMLElement>("[aria-selected='true']");
+  if (!column || !selected) return;
+  column.scrollTop = selected.offsetTop - column.clientHeight / 2 + selected.clientHeight / 2;
+}
+
+function TimeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hourRef = useRef<HTMLDivElement>(null);
+  const minuteRef = useRef<HTMLDivElement>(null);
+  const { hour12, minute, period } = splitTime(value);
+
+  useEffect(() => {
+    if (!open) return;
+    scrollChoiceIntoView(hourRef.current);
+    scrollChoiceIntoView(minuteRef.current);
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, hour12, minute]);
+
+  function choose(nextHour: number, nextMinute: number, nextPeriod: "AM" | "PM") {
+    onChange(joinTime(nextHour, nextMinute, nextPeriod));
+  }
+
+  return (
+    <div className="time-field" ref={rootRef}>
+      <button className="time-field-button" type="button" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <span>{formatTime(value)}</span>
+        <span className="time-field-icon" aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div className="time-picker" role="dialog" aria-label="Choose a time">
+          <div className="time-picker-col" ref={hourRef}>
+            {Array.from({ length: 12 }, (_, index) => index + 1).map((hour) => (
+              <button
+                key={hour}
+                type="button"
+                className="time-picker-option"
+                aria-selected={hour === hour12}
+                onClick={() => choose(hour, minute, period)}
+              >
+                {String(hour).padStart(2, "0")}
+              </button>
+            ))}
+          </div>
+          <div className="time-picker-col" ref={minuteRef}>
+            {Array.from({ length: 60 }, (_, minuteValue) => (
+              <button
+                key={minuteValue}
+                type="button"
+                className="time-picker-option"
+                aria-selected={minuteValue === minute}
+                onClick={() => choose(hour12, minuteValue, period)}
+              >
+                {String(minuteValue).padStart(2, "0")}
+              </button>
+            ))}
+          </div>
+          <div className="time-picker-col time-picker-period">
+            {(["AM", "PM"] as const).map((nextPeriod) => (
+              <button
+                key={nextPeriod}
+                type="button"
+                className={`time-picker-option ${nextPeriod === period ? "is-center" : nextPeriod === "AM" ? "is-above" : "is-below"}`}
+                aria-selected={nextPeriod === period}
+                onClick={() => choose(hour12, minute, nextPeriod)}
+              >
+                {nextPeriod}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type DayHours = {
+  weekday: number;
+  closed: boolean;
+  open: string;
+  close: string;
+};
+
+function readDays(hours: HoursRow[]): DayHours[] {
+  return DAYS.map((_, weekday) => {
+    const row = hours.find((item) => item.weekday === weekday);
+    return {
+      weekday,
+      closed: Boolean(row?.closed),
+      open: row?.open_time ?? "10:00",
+      close: row?.close_time ?? "18:00",
+    };
+  });
+}
+
+function HoursEditor({ hours }: { hours: HoursRow[] }) {
+  const [days, setDays] = useState(() => readDays(hours));
+  const [selected, setSelected] = useState(0);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyTargets, setCopyTargets] = useState<number[]>([]);
+  useEffect(() => { setDays(readDays(hours)); }, [hours]);
+  const current = days[selected];
+
+  function updateSelected(patch: Partial<DayHours>) {
+    setDays((currentDays) => currentDays.map((day) => day.weekday === selected ? { ...day, ...patch } : day));
+  }
+
+  function toggleCopyTarget(weekday: number) {
+    setCopyTargets((currentTargets) => currentTargets.includes(weekday)
+      ? currentTargets.filter((item) => item !== weekday)
+      : [...currentTargets, weekday]);
+  }
+
+  function applyCopy() {
+    setDays((currentDays) => currentDays.map((day) => copyTargets.includes(day.weekday)
+      ? { ...day, closed: current.closed, open: current.open, close: current.close }
+      : day));
+    setCopyOpen(false);
+    setCopyTargets([]);
+  }
+
+  return (
+    <div className="hours-editor">
+      {days.map((day) => (
+        <span key={day.weekday} hidden>
+          {day.closed ? <input type="hidden" name={`closed-${day.weekday}`} value="1" /> : null}
+          <input type="hidden" name={`open-${day.weekday}`} value={day.open} />
+          <input type="hidden" name={`close-${day.weekday}`} value={day.close} />
+        </span>
+      ))}
+      <label>Day
+        <select value={selected} onChange={(event) => { setSelected(Number(event.target.value)); setCopyOpen(false); setCopyTargets([]); }}>
+          {DAYS.map((day, weekday) => <option key={day} value={weekday}>{day}</option>)}
+        </select>
+      </label>
+      <div className="hours-day">
+        <div className="hours-day-head">
+          <strong>{DAYS[current.weekday]}</strong>
+          <div className="hours-day-actions">
+            <label className="hours-closed">
+              <input type="checkbox" checked={current.closed} onChange={(event) => updateSelected({ closed: event.target.checked })} />
+              Closed
+            </label>
+            <button className="btn-secondary hours-copy-button" type="button" onClick={() => setCopyOpen((open) => !open)}>Copy</button>
+          </div>
+        </div>
+        {copyOpen ? (
+          <div className="hours-copy">
+            <p>Copy {DAYS[current.weekday]} to</p>
+            {DAYS.map((day, weekday) => weekday === current.weekday ? null : (
+              <label key={day}>
+                <input type="checkbox" checked={copyTargets.includes(weekday)} onChange={() => toggleCopyTarget(weekday)} />
+                {day}
+              </label>
+            ))}
+            <button className="btn-secondary" type="button" disabled={copyTargets.length === 0} onClick={applyCopy}>Copy to selected days</button>
+          </div>
+        ) : null}
+        <div className="hours-day-times" hidden={current.closed}>
+          <label>Opening time<TimeField value={current.open} onChange={(open) => updateSelected({ open })} /></label>
+          <label>Closing time<TimeField value={current.close} onChange={(close) => updateSelected({ close })} /></label>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OwnerSection({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="owner-section" id={id} open>
+      <summary>{title}</summary>
+      <div className="owner-section-body">{children}</div>
+    </details>
+  );
+}
+
+let ownerVisitStarted = false;
+let ownerVisitCount: number | null = null;
+
 function OwnerPage() {
   const [data, setData] = useState<any>(null);
   const [message, setMessage] = useState("");
-  async function load() {
-    setData(await api("/api/owner/overview"));
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [bookingQuery, setBookingQuery] = useState("");
+  const [peopleShown, setPeopleShown] = useState(3);
+  const [bookingsShown, setBookingsShown] = useState(3);
+  const [newSinceView, setNewSinceView] = useState<number | null>(null);
+  async function load(markViewed = false) {
+    const overview = await api<{ newBookingsSinceView?: number }>("/api/owner/overview");
+    setData(overview);
+    if (markViewed) {
+      const count = Number(overview.newBookingsSinceView ?? 0);
+      ownerVisitCount = count;
+      setNewSinceView(count);
+      await api("/api/owner/notices/viewed", { method: "POST" });
+    } else if (ownerVisitCount !== null) {
+      setNewSinceView(ownerVisitCount);
+    }
   }
-  useEffect(() => { load().catch((caught: Error) => setMessage(caught.message)); }, []);
-  const unread = useMemo(() => (data?.notices ?? []).filter((notice: { read: number }) => !notice.read).length, [data]);
+  useEffect(() => {
+    const markViewed = !ownerVisitStarted;
+    ownerVisitStarted = true;
+    if (ownerVisitCount !== null) setNewSinceView(ownerVisitCount);
+    load(markViewed).catch((caught: Error) => setMessage(caught.message));
+    return () => {
+      window.setTimeout(() => {
+        ownerVisitStarted = false;
+        ownerVisitCount = null;
+      }, 0);
+    };
+  }, []);
+  const people = useMemo(() => {
+    const query = peopleQuery.trim().toLowerCase();
+    const list = data?.people ?? [];
+    if (!query) return list;
+    return list.filter((person: { name: string; email: string; role: string }) =>
+      `${person.name} ${person.email} ${person.role}`.toLowerCase().includes(query),
+    );
+  }, [data, peopleQuery]);
+  const recentBookings = useMemo(() => {
+    const query = bookingQuery.trim().toLowerCase();
+    const list = [...(data?.bookings ?? [])].sort((left: { created_at?: string; starts_at: string }, right: { created_at?: string; starts_at: string }) =>
+      String(right.created_at ?? right.starts_at).localeCompare(String(left.created_at ?? left.starts_at)),
+    );
+    if (!query) return list;
+    return list.filter((booking: { name: string; email?: string; service_id: string; status: string; starts_at: string }) => {
+      const when = new Date(booking.starts_at).toLocaleString();
+      return `${booking.name} ${booking.email ?? ""} ${booking.service_id} ${booking.status} ${when}`.toLowerCase().includes(query);
+    });
+  }, [data, bookingQuery]);
+  useEffect(() => { setPeopleShown(3); }, [peopleQuery]);
+  useEffect(() => { setBookingsShown(3); }, [bookingQuery]);
   if (!data) return <p className="wrap section">{message || "Loading owner page…"}</p>;
   return (
-    <section className="section wrap stack">
+    <section className="section wrap stack owner-page">
       <h1>Owner</h1>
-      {unread ? <p className="notice">{unread} new booking{unread === 1 ? "" : "s"}.</p> : <p className="muted">No new booking notices.</p>}
-      <button className="btn-secondary" type="button" onClick={async () => { await api("/api/owner/notices/read", { method: "POST" }); await load(); }}>Mark notices read</button>
+      <nav className="owner-jump" aria-label="Owner sections">
+        {[
+          ["owner-notices", "Notices"],
+          ["owner-settings", "Hours and booking"],
+          ["owner-people", "People"],
+          ["owner-bookings", "Bookings"],
+        ].map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            onClick={() => {
+              const section = document.getElementById(id);
+              if (section instanceof HTMLDetailsElement) section.open = true;
+            }}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      <div className="owner-row">
+      <OwnerSection id="owner-notices" title="Notices">
+        {newSinceView === null ? <p className="muted">Checking for new bookings…</p> : newSinceView ? (
+          <p className="notice">{newSinceView} new booking{newSinceView === 1 ? "" : "s"} since you last viewed this page.</p>
+        ) : (
+          <p className="muted">No new bookings since you last viewed this page.</p>
+        )}
+      </OwnerSection>
+      <OwnerSection id="owner-settings" title="Hours and booking">
       <form className="form" onSubmit={async (event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
@@ -520,19 +997,23 @@ function OwnerPage() {
           </select>
         </label>
         <label>Spots per slot<input name="spotsPerSlot" type="number" min={1} max={20} defaultValue={data.settings.spotsPerSlot} /></label>
-        <label>Days ahead people can book<input name="bookingHorizonDays" type="number" min={1} max={365} defaultValue={data.settings.bookingHorizonDays} /></label>
-        {data.hours.map((row: HoursRow) => (
-          <div key={row.weekday} className="stack">
-            <strong>{DAYS[row.weekday]}</strong>
-            <label><input type="checkbox" name={`closed-${row.weekday}`} defaultChecked={Boolean(row.closed)} /> Closed</label>
-            <input type="time" name={`open-${row.weekday}`} defaultValue={row.open_time ?? "10:00"} />
-            <input type="time" name={`close-${row.weekday}`} defaultValue={row.close_time ?? "18:00"} />
-          </div>
-        ))}
+        <HorizonField value={data.settings.bookingHorizonDays} />
+        <HoursEditor hours={data.hours} />
         <button className="btn">Save hours and booking rules</button>
       </form>
-      <h2>People</h2>
-      {data.people.map((person: { id: string; name: string; email: string; role: string; can_edit: number }) => (
+      </OwnerSection>
+      <OwnerSection id="owner-people" title="People">
+      <label className="owner-search">
+        Search people
+        <input
+          type="search"
+          value={peopleQuery}
+          onChange={(event) => setPeopleQuery(event.target.value)}
+          placeholder="Name, email, or role"
+        />
+      </label>
+      {people.length === 0 ? <p className="muted">No people match that search.</p> : null}
+      {people.slice(0, peopleShown).map((person: { id: string; name: string; email: string; role: string; can_edit: number }) => (
         <article className="panel" key={person.id}>
           <div>{person.name} · {person.email}</div>
           <div className="muted">{person.role}{person.can_edit ? " · editor" : ""}</div>
@@ -550,14 +1031,29 @@ function OwnerPage() {
           ) : null}
         </article>
       ))}
-      <h2>Bookings</h2>
-      {data.bookings.map((booking: { id: string; name: string; starts_at: string; status: string; service_id: string }) => (
+      {people.length > peopleShown ? <button className="btn-secondary" type="button" onClick={() => setPeopleShown((count) => count + 3)}>Show more</button> : null}
+      </OwnerSection>
+      <OwnerSection id="owner-bookings" title="Bookings">
+      <label className="owner-search">
+        Search bookings
+        <input
+          type="search"
+          value={bookingQuery}
+          onChange={(event) => setBookingQuery(event.target.value)}
+          placeholder="Name, service, status, or date"
+        />
+      </label>
+      {recentBookings.length === 0 ? <p className="muted">No bookings match that search.</p> : null}
+      {recentBookings.slice(0, bookingsShown).map((booking: { id: string; name: string; starts_at: string; status: string; service_id: string }) => (
         <article className="panel" key={booking.id}>
           <div>{booking.name} · {new Date(booking.starts_at).toLocaleString()}</div>
           <div className="muted">{booking.service_id} · {booking.status}</div>
           {booking.status === "confirmed" ? <button className="btn-secondary" type="button" onClick={async () => { await api(`/api/bookings/${booking.id}/cancel`, { method: "POST" }); await load(); }}>Cancel</button> : null}
         </article>
       ))}
+      {recentBookings.length > bookingsShown ? <button className="btn-secondary" type="button" onClick={() => setBookingsShown((count) => count + 3)}>Show more</button> : null}
+      </OwnerSection>
+      </div>
       {message ? <p className="notice">{message}</p> : null}
     </section>
   );

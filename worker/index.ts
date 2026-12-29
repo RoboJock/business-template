@@ -7,6 +7,45 @@ import { addDays, zonedParts } from "./time";
 import type { HoursRow, ReviewFlag, SiteContent, UserRow } from "./types";
 
 const SESSION_DAYS = 14;
+const MAX_PHOTO_BYTES = 1_800_000;
+
+function detectImageMime(bytes: Uint8Array): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return "image/gif";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+function photoBytes(value: ArrayBuffer | Uint8Array | number[]): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  return Uint8Array.from(value);
+}
 
 function isSecure(request: Request): boolean {
   return new URL(request.url).protocol === "https:";
@@ -255,6 +294,40 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     return json({ id, updated: false });
   }
 
+  if (path === "/api/editor/photos" && method === "POST") {
+    const user = await requireUser(db, request);
+    if (user instanceof Response) return user;
+    if (!canEditSite(user)) return error("Editor access only.", 403);
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File)) return error("Choose an image file.");
+    if (file.size > MAX_PHOTO_BYTES) return error("That image is too large. Use a file under 1.8 MB.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mime = detectImageMime(bytes);
+    if (!mime) return error("Choose an image file.");
+    const id = randomId();
+    await db
+      .prepare("INSERT INTO uploaded_photos (id, mime, bytes, created_at) VALUES (?, ?, ?, ?)")
+      .bind(id, mime, bytes, new Date().toISOString())
+      .run();
+    return json({ src: `/api/photos/${id}` });
+  }
+
+  const uploadedPhoto = path.match(/^\/api\/photos\/([0-9a-f-]{36})$/i);
+  if (uploadedPhoto && method === "GET") {
+    const row = await db
+      .prepare("SELECT mime, bytes FROM uploaded_photos WHERE id = ?")
+      .bind(uploadedPhoto[1])
+      .first<{ mime: string; bytes: ArrayBuffer | Uint8Array | number[] }>();
+    if (!row) return error("Photo not found.", 404);
+    return new Response(photoBytes(row.bytes), {
+      headers: {
+        "Content-Type": row.mime,
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    });
+  }
+
   if (path === "/api/editor/draft" && method === "PUT") {
     const user = await requireUser(db, request);
     if (user instanceof Response) return user;
@@ -344,10 +417,15 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     const people = await db
       .prepare("SELECT id, email, name, role, can_edit FROM users ORDER BY role, name")
       .all();
+    const viewed = await db.prepare("SELECT value FROM settings WHERE key = 'ownerPageViewedAt'").first<{ value: string }>();
+    const newBookings = viewed?.value
+      ? await db.prepare("SELECT COUNT(*) AS count FROM owner_notices WHERE created_at > ?").bind(viewed.value).first<{ count: number }>()
+      : await db.prepare("SELECT COUNT(*) AS count FROM owner_notices WHERE read = 0").first<{ count: number }>();
     return json({
       settings,
       hours,
       notices: notices.results ?? [],
+      newBookingsSinceView: Number(newBookings?.count ?? 0),
       bookings: bookings.results ?? [],
       people: people.results ?? [],
     });
@@ -393,6 +471,20 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     if (denied) return denied;
     await db.prepare("UPDATE owner_notices SET read = 1 WHERE read = 0").run();
     return json({ ok: true });
+  }
+
+  if (path === "/api/owner/notices/viewed" && method === "POST") {
+    const user = await requireUser(db, request);
+    if (user instanceof Response) return user;
+    const denied = requireOwner(user);
+    if (denied) return denied;
+    const viewedAt = new Date().toISOString();
+    await db
+      .prepare("INSERT INTO settings (key, value) VALUES ('ownerPageViewedAt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(viewedAt)
+      .run();
+    await db.prepare("UPDATE owner_notices SET read = 1 WHERE read = 0").run();
+    return json({ ok: true, viewedAt });
   }
 
   if (path === "/api/owner/people" && method === "PUT") {
